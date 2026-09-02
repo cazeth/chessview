@@ -2,7 +2,7 @@
 
 **A fast PGN viewer for your terminal.**
 
-Browse a file full of games, pick one, and step through it move by move — right in the terminal.
+View a chess game, saved as pgn.
 
 [![CI](https://github.com/cazeth/chessview/actions/workflows/ci.yml/badge.svg)](https://github.com/cazeth/chessview/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE.md)
@@ -11,20 +11,20 @@ Browse a file full of games, pick one, and step through it move by move — righ
 
 <img src="demo.gif" alt="chessview playing through a game" width="820">
 
-## Features
-
-- **Multi-game files.** Open a PGN with many games and pick from a menu; a single-game file jumps straight to the board.
-- **Step through any game.** Walk forwards and backwards, jump to the start or the final position, and see the last move highlighted.
-- **Real-image pieces (optional).** With the `images` feature, pieces render as real graphics on terminals that support Sixel, Kitty, or iTerm2 — with a graceful half-block fallback. Without it, crisp block sprites are used everywhere.
-- **Mouse and keyboard.** Click a game to open it, click the on-screen controls to navigate, or drive everything from the keyboard.
-
 ## Install
 
-From source (Rust **1.85+**):
+For real-image pieces, enable the feature (needs Rust **1.86+** and a graphics-capable terminal):
+
+```sh
+cargo install --path . --features images
+```
+
+if you prefer ugly pieces you can do (Rust **1.85+**):
 
 ```sh
 cargo install --git https://github.com/cazeth/chessview
 ```
+
 
 Or clone and build:
 
@@ -34,11 +34,6 @@ cd chessview
 cargo install --path .
 ```
 
-For real-image pieces, enable the feature (needs Rust **1.86+** and a graphics-capable terminal):
-
-```sh
-cargo install --path . --features images
-```
 
 > **Tip:** prefer a shorter command? Add a binary alias to `Cargo.toml` and you can invoke it as `cv`:
 > ```toml
