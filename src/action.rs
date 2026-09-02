@@ -47,7 +47,7 @@ const ORIGIN_RANK_INDEX: i32 = 3;
 ///
 /// Internally a square is a tudi [`Coordinate`] on an origin-centered grid where
 /// **d4 is the origin `(0, 0)`**. Files a..=h map to x = -3..=4 and ranks 1..=8
-/// map to y = -3..=4, which is exactly the extent of a tudi `Grid::new(8, 8)`.
+/// map to y = -3..=4, which is exactly the extent of a tudi 8x8 `Grid`.
 /// Because of this a `Square` can be handed directly to any tudi API that
 /// expects a [`Positioned`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

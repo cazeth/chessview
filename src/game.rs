@@ -15,7 +15,14 @@ use crate::action::Action;
 use crate::action::ActionKind;
 use crate::action::PieceKind;
 use crate::action::Square;
+use std::num::NonZeroU32;
+use tudi::AxisCount;
 use tudi::Grid;
+
+/// The number of squares along one side of the board. A tudi [`Grid`] is sized
+/// in non-zero axis counts, and this constant is evaluated at compile time, so
+/// the board dimensions can never fail at runtime.
+const BOARD_AXIS: NonZeroU32 = NonZeroU32::new(8).expect("a board is 8 squares wide");
 
 /// The side to move.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -247,7 +254,8 @@ impl GameState {
                 rows.len()
             )));
         }
-        let mut board: Grid<Piece> = Grid::new(8, 8);
+        let mut board: Grid<Piece> =
+            Grid::with_count(AxisCount::from(BOARD_AXIS), AxisCount::from(BOARD_AXIS));
         for (row_index, row) in rows.iter().enumerate() {
             let characters: Vec<char> = row.chars().collect();
             if characters.len() != 8 {
