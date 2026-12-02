@@ -1994,7 +1994,7 @@ mod tests {
         #[test]
         fn nothing_is_highlighted_before_the_first_move() {
             let harness = Harness::new(SAMPLE); // opens at ply 0
-            assert!(harness.highlights().is_empty());
+            assert_eq!(harness.highlights(), Vec::new());
         }
     }
 

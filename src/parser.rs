@@ -734,7 +734,7 @@ mod tests {
     fn header_only_game_has_no_moves() {
         let games = PgnParser::new().parse("[Event \"Empty\"] *").unwrap();
         assert_eq!(games.len(), 1);
-        assert!(games[0].actions.is_empty());
+        assert_eq!(games[0].actions, Vec::new());
         assert_eq!(games[0].name, Some("Empty".to_string()));
     }
 
