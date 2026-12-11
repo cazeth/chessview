@@ -1,5 +1,5 @@
 //! A parsed representation of a single chess move in Standard Algebraic
-//! Notation (SAN). This module has no dependencies on other project modules.
+//! Notation (SAN).
 //!
 //! The representation is intentionally close to what SAN encodes rather than to
 //! a fully resolved board change: SAN does not always spell out the origin
