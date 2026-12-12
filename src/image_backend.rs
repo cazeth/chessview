@@ -70,7 +70,11 @@ impl std::fmt::Debug for ImageBackend {
 
 impl ImageBackend {
     /// Queries the terminal for a graphics protocol and decodes the artwork.
-    /// Errors if no protocol could be detected.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the terminal reports no supported graphics protocol,
+    /// or if an embedded piece image cannot be decoded.
     pub fn new() -> Result<Self> {
         let picker = Picker::from_query_stdio()
             .map_err(|error| miette!("no terminal graphics protocol available: {error}"))?;
@@ -78,6 +82,10 @@ impl ImageBackend {
     }
 
     /// Builds a backend from an already-configured picker, decoding the artwork.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if an embedded piece image cannot be decoded.
     fn from_picker(picker: Picker) -> Result<Self> {
         let mut decoded = HashMap::new();
         for character in PIECE_CHARACTERS {

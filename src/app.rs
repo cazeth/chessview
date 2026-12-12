@@ -234,6 +234,11 @@ pub struct App {
 }
 
 /// Replays a game, producing the position after every half-move.
+///
+/// # Errors
+///
+/// Returns a message naming the first move that could not be applied and the
+/// [`crate::game::GameStateError`] behind it.
 fn build_replay(actions: &[Action]) -> Result<Replay, String> {
     let mut state = GameState::new();
     let mut positions = Vec::with_capacity(actions.len() + 1);
@@ -867,6 +872,12 @@ impl App {
 
     // -- run loop ----------------------------------------------------------
 
+    /// Draws the app and handles events until a quit is requested.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the terminal cannot be drawn to, or if an event
+    /// cannot be read or polled for.
     fn event_loop(&mut self, terminal: &mut Terminal<CrosstermBackend<Stdout>>) -> Result<()> {
         loop {
             terminal
@@ -1180,10 +1191,11 @@ fn hit(rect: Rect, column: u16, row: u16) -> bool {
 ///
 /// # Errors
 ///
-/// Returns an error if a path given on the command line cannot be read or is not
-/// valid PGN, if more than one path is given, or if the terminal cannot be set
-/// up or restored. A *missing* default file is not an error: the app starts in
-/// the menu with an explanatory message instead.
+/// Returns an error if more than one path is given on the command line, if a
+/// path given there cannot be read or is not valid PGN, if the terminal cannot
+/// be set up or restored, or if drawing or reading an event fails while the app
+/// is running. A *missing* default file is not an error: the app starts in the
+/// menu with an explanatory message instead.
 pub fn run() -> Result<()> {
     let mut app = load_app(std::env::args_os().skip(1))?;
 
@@ -1208,8 +1220,9 @@ pub fn run() -> Result<()> {
 ///
 /// # Errors
 ///
-/// Returns an error only for a path given in `args` (see above) or when more
-/// than one path is given.
+/// Returns an error if `args` holds more than one path, or if the one path it
+/// holds cannot be read or is not valid PGN. A default file that cannot be
+/// loaded or parsed is not an error.
 fn load_app<I: Iterator<Item = OsString>>(args: I) -> Result<App> {
     if let Some(path) = pgn_path_argument(args)? {
         let text = read_pgn_file(&path)?;
@@ -1248,23 +1261,36 @@ fn pgn_path_argument<I: Iterator<Item = OsString>>(args: I) -> Result<Option<Pat
 }
 
 /// Reads a PGN file chosen on the command line.
+///
+/// # Errors
+///
+/// Returns an error if `path` cannot be read.
 fn read_pgn_file(path: &Path) -> Result<String> {
     std::fs::read_to_string(path)
         .into_diagnostic()
         .wrap_err_with(|| format!("could not read {}", path.display()))
 }
 
-/// Reads the single PGN file from `<data_dir>/chessview/`, erroring if the
-/// directory holds zero or more than one file.
+/// Reads the single PGN file from `<data_dir>/chessview/`.
+///
+/// # Errors
+///
+/// Returns an error if the OS data directory cannot be determined, and
+/// otherwise whatever [`read_single_pgn`] returns for
+/// `<data_dir>/chessview/`.
 fn load_default_pgn_text() -> Result<String> {
     let base =
         dirs::data_dir().ok_or_else(|| miette!("could not determine the OS data directory"))?;
     read_single_pgn(&base.join("chessview"))
 }
 
-/// Reads the single PGN file in `directory`, erroring if it holds zero or more
-/// than one file. Split from [`load_default_pgn_text`] so the zero/one/many
-/// logic can be exercised against a temporary directory.
+/// Reads the single PGN file in `directory`. Subdirectories are not counted.
+///
+/// # Errors
+///
+/// Returns an error if `directory` cannot be read, if an entry in it cannot be
+/// read, if it holds no file, if it holds more than one file, or if that one
+/// file cannot be read.
 fn read_single_pgn(directory: &Path) -> Result<String> {
     let entries = std::fs::read_dir(directory)
         .into_diagnostic()
@@ -1291,6 +1317,13 @@ fn read_single_pgn(directory: &Path) -> Result<String> {
     }
 }
 
+/// Enters raw mode and the alternate screen, with mouse capture on, and builds
+/// the terminal the app draws to.
+///
+/// # Errors
+///
+/// Returns an error if raw mode cannot be enabled, if the alternate screen or
+/// mouse capture cannot be entered, or if the terminal cannot be built.
 fn setup_terminal() -> Result<Terminal<CrosstermBackend<Stdout>>> {
     enable_raw_mode().into_diagnostic()?;
     let mut stdout = io::stdout();
@@ -1299,6 +1332,13 @@ fn setup_terminal() -> Result<Terminal<CrosstermBackend<Stdout>>> {
     Terminal::new(backend).into_diagnostic()
 }
 
+/// Leaves raw mode and the alternate screen, turns mouse capture off, and shows
+/// the cursor again.
+///
+/// # Errors
+///
+/// Returns an error if raw mode cannot be disabled, if the alternate screen or
+/// mouse capture cannot be left, or if the cursor cannot be shown.
 fn restore_terminal(terminal: &mut Terminal<CrosstermBackend<Stdout>>) -> Result<()> {
     disable_raw_mode().into_diagnostic()?;
     execute!(

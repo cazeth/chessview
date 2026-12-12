@@ -235,13 +235,15 @@ impl GameState {
 
     /// Builds a game state from an ascii board: eight rows, top row is rank 8,
     /// uppercase letters are white pieces, lowercase are black, and a dot is an
-    /// empty square. White is set to move.
+    /// empty square. Blank lines and surrounding whitespace are ignored. White
+    /// is set to move.
     ///
     /// # Errors
     ///
-    /// Returns [`GameStateError::InvalidBoard`] if the text is not eight rows of
-    /// eight characters, or holds a character that is neither a piece nor a dot,
-    /// and [`GameStateError::Grid`] if a square cannot be written.
+    /// Returns [`GameStateError::InvalidBoard`] if the text does not hold
+    /// exactly eight non-blank rows, if a row does not hold exactly eight
+    /// characters, or if a character is neither a piece letter nor `.`. Returns
+    /// [`GameStateError::Grid`] if a square cannot be written.
     pub fn from_ascii(text: &str) -> Result<Self, GameStateError> {
         let rows: Vec<&str> = text
             .lines()
@@ -309,7 +311,9 @@ impl GameState {
     /// Returns [`GameStateError::NoPieceForMove`] if no piece of the moving side
     /// can reach the destination, [`GameStateError::AmbiguousMove`] if more than
     /// one could and the notation does not say which, and
-    /// [`GameStateError::Grid`] if a square cannot be read or written.
+    /// [`GameStateError::Grid`] if a square the move vacates holds no piece —
+    /// the origin square, the captured pawn's square for an en passant capture,
+    /// or the king's or rook's square for a castling move.
     pub fn process_move(&mut self, action: Action) -> Result<(), GameStateError> {
         let color = self.side_to_move;
         match action.kind {
@@ -363,6 +367,12 @@ impl GameState {
         Ok(())
     }
 
+    /// Moves the king and rook of `color` to their castled squares.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`GameStateError::Grid`] if the king's square or the rook's
+    /// corner square on the back rank holds no piece.
     fn apply_castle(&mut self, color: Color, kingside: bool) -> Result<(), GameStateError> {
         let rank = color.back_rank();
         let (king_to, rook_from, rook_to) = if kingside { (6, 7, 5) } else { (2, 0, 3) };
@@ -386,12 +396,24 @@ impl GameState {
         board
     }
 
+    /// Takes the piece off the square at `file` and `rank` and returns it.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`GameStateError::Grid`] if the square holds no piece, or if
+    /// `file` or `rank` is outside `0..8`.
     fn remove(&mut self, file: usize, rank: usize) -> Result<Piece, GameStateError> {
         self.board
             .remove_element(&Square::new(file as u8, rank as u8))
             .map_err(|error| GameStateError::Grid(error.to_string()))
     }
 
+    /// Puts `piece` on the square at `file` and `rank`, replacing whatever
+    /// stood there.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`GameStateError::Grid`] if `file` or `rank` is outside `0..8`.
     fn store(&mut self, file: usize, rank: usize, piece: Piece) -> Result<(), GameStateError> {
         self.board
             .store_element(&Square::new(file as u8, rank as u8), piece)
@@ -429,6 +451,15 @@ fn is_en_passant_capture(
     piece == PieceKind::Pawn && is_capture && board[destination_rank][destination_file].is_none()
 }
 
+/// Finds the square the moving piece comes from. Candidates are narrowed by the
+/// disambiguation the notation gives in `source_file` and `source_rank`, and,
+/// when more than one remains, by discarding the moves that would leave the
+/// moving side's king in check.
+///
+/// # Errors
+///
+/// Returns [`GameStateError::NoPieceForMove`] if no candidate survives, and
+/// [`GameStateError::AmbiguousMove`] if more than one does.
 #[allow(clippy::too_many_arguments)]
 fn resolve_origin(
     board: &Board,
