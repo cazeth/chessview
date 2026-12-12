@@ -29,13 +29,15 @@ pub enum ParseError {
     /// A move token did not end in a valid destination square.
     #[error("missing or invalid destination square in move: {0:?}")]
     MissingDestination(String),
-    /// A promotion target was missing or not a real piece.
+    /// A move ended with `=` before naming the promotion piece.
+    #[error("expected a promotion piece after '=' in move {0:?}")]
+    MissingPromotionPiece(String),
+    /// A promotion target was an unrecognized piece letter.
     #[error("invalid promotion in move {token:?}: {piece:?}")]
     InvalidPromotion {
         /// The move token that holds the promotion.
         token: String,
-        /// The character found where a piece letter belongs. This is `=` when
-        /// the token ends at the `=`.
+        /// The character found where a piece letter belongs.
         piece: char,
     },
     /// A tag pair was not of the form `[Name "value"]`.
@@ -117,7 +119,7 @@ impl PgnParser {
     ///
     /// - [`ParseError::MalformedTag`] if a tag pair is malformed.
     /// - [`ParseError::EmptyMove`], [`ParseError::UnrecognizedMove`],
-    ///   [`ParseError::MissingDestination`], or
+    ///   [`ParseError::MissingDestination`], [`ParseError::MissingPromotionPiece`], or
     ///   [`ParseError::InvalidPromotion`] if a token is not valid SAN.
     pub fn parse(&self, pgn: &str) -> Result<Vec<ParsedGame>, ParseError> {
         let tokens = tokenize(pgn)?;
@@ -334,8 +336,8 @@ fn skip_spaces(bytes: &[u8], index: &mut usize) {
 ///
 /// Returns the error [`parse_san_move`] reports for the first move token that
 /// is not valid SAN: [`ParseError::EmptyMove`],
-/// [`ParseError::UnrecognizedMove`], [`ParseError::MissingDestination`], or
-/// [`ParseError::InvalidPromotion`].
+/// [`ParseError::UnrecognizedMove`], [`ParseError::MissingDestination`],
+/// [`ParseError::MissingPromotionPiece`], or [`ParseError::InvalidPromotion`].
 fn split_games(tokens: Vec<Token<'_>>) -> Result<Vec<ParsedGame>, ParseError> {
     let mut games = Vec::new();
     let mut tags: Vec<(String, String)> = Vec::new();
@@ -454,6 +456,9 @@ fn is_result(token: &str) -> bool {
 // SAN MOVES
 // ===========================================================================
 
+/// Looks up a piece by its uppercase SAN letter.
+///
+/// See also [`promotion_piece_from_letter`].
 fn piece_from_letter(letter: char) -> Option<PieceKind> {
     match letter {
         'K' => Some(PieceKind::King),
@@ -463,6 +468,44 @@ fn piece_from_letter(letter: char) -> Option<PieceKind> {
         'N' => Some(PieceKind::Knight),
         _ => None,
     }
+}
+
+/// Looks up a piece by letter, ignoring ASCII case.
+///
+/// Used for promotion suffixes such as `=Q` and `=q`.
+///
+/// See also [`piece_from_letter`].
+fn promotion_piece_from_letter(letter: char) -> Option<PieceKind> {
+    piece_from_letter(letter.to_ascii_uppercase())
+}
+
+/// Returns the promotion letter and the byte index where its suffix starts in
+/// `token`, or `Ok(None)` for a move without a promotion suffix.
+///
+/// Two spellings are read: `=Q`, which the PGN spec defines, and a bare
+/// trailing `Q`, which is FIDE's own style. The `e8(Q)` and `e8/Q` spellings
+/// are not read; neither is standard. [`promotion_piece_from_letter`] looks
+/// up the extracted letter.
+///
+/// # Errors
+///
+/// Returns [`ParseError::MissingPromotionPiece`] for an empty suffix after `=`.
+fn promotion_spelling(token: &str) -> Result<Option<(char, usize)>, ParseError> {
+    if let Some((before, after)) = token.split_once('=') {
+        let letter = after
+            .chars()
+            .next()
+            .ok_or_else(|| ParseError::MissingPromotionPiece(token.to_owned()))?;
+        return Ok(Some((letter, before.len())));
+    }
+    // A bare trailing letter is read only in upper case. SAN moves end in a
+    // rank digit, so an upper case piece letter there can only be a promotion,
+    // whereas a lower case one would also match a file letter.
+    Ok(token
+        .chars()
+        .next_back()
+        .filter(|&letter| piece_from_letter(letter).is_some())
+        .map(|letter| (letter, token.len() - 1)))
 }
 
 /// Parses a single SAN move token. `token` holds the move with the move number
@@ -529,8 +572,9 @@ fn parse_san_move(token: &str) -> Result<Action, ParseError> {
 ///
 /// Returns:
 ///
-/// - [`ParseError::InvalidPromotion`] if `=` is the last character, or if a
-///   character other than a piece letter follows `=`.
+/// - [`ParseError::MissingPromotionPiece`] if the move ends with `=`.
+/// - [`ParseError::InvalidPromotion`] if [`promotion_piece_from_letter`]
+///   rejects the character after `=`.
 /// - [`ParseError::MissingDestination`] if the move does not end in a file from
 ///   `a` to `h` followed by a rank from `1` to `8`.
 /// - [`ParseError::UnrecognizedMove`] if a character other than `x`, `X`, or a
@@ -538,37 +582,24 @@ fn parse_san_move(token: &str) -> Result<Action, ParseError> {
 fn parse_normal_move(core: &str, check: CheckIndicator) -> Result<Action, ParseError> {
     let mut remainder = core;
 
+    // Promotion, written `=Q` or as a bare trailing piece letter.
+    let mut promotion = None;
+    if let Some((letter, promotion_start)) = promotion_spelling(core)? {
+        let promoted =
+            promotion_piece_from_letter(letter).ok_or_else(|| ParseError::InvalidPromotion {
+                token: core.to_string(),
+                piece: letter,
+            })?;
+        promotion = Some(promoted);
+        remainder = &remainder[..promotion_start];
+    }
+
     // Leading piece letter, or a pawn if there is none.
     let mut piece = PieceKind::Pawn;
     if let Some(first) = remainder.chars().next() {
         if let Some(found) = piece_from_letter(first) {
             piece = found;
             remainder = &remainder[1..];
-        }
-    }
-
-    // Promotion, written either `=Q` or, more rarely, as a trailing piece letter.
-    let mut promotion = None;
-    if let Some(equals_index) = remainder.find('=') {
-        let target = remainder[equals_index + 1..]
-            .chars()
-            .next()
-            .ok_or_else(|| ParseError::InvalidPromotion {
-                token: core.to_string(),
-                piece: '=',
-            })?;
-        let promoted = piece_from_letter(target.to_ascii_uppercase()).ok_or_else(|| {
-            ParseError::InvalidPromotion {
-                token: core.to_string(),
-                piece: target,
-            }
-        })?;
-        promotion = Some(promoted);
-        remainder = &remainder[..equals_index];
-    } else if let Some(last) = remainder.chars().last() {
-        if piece_from_letter(last).is_some() {
-            promotion = piece_from_letter(last);
-            remainder = &remainder[..remainder.len() - 1];
         }
     }
 
@@ -728,6 +759,41 @@ mod tests {
                 "a4", "h5", "a5", "h4", "a6", "h3", "axb7", "hxg2", "bxa8=Q", "gxh1=Q",
             ],
         );
+    }
+
+    /// A pawn may become a queen, rook, bishop, or knight, in both spellings
+    /// the parser reads.
+    #[test]
+    fn every_promotion_piece_in_both_spellings() {
+        assert_moves(
+            "1. a8=Q b8=R 2. c8=B d8=N 3. e1Q f1R 4. g1B h1N",
+            &[
+                "a8=Q", "b8=R", "c8=B", "d8=N", "e1=Q", "f1=R", "g1=B", "h1=N",
+            ],
+        );
+    }
+
+    #[test]
+    fn a_promotion_marker_requires_a_piece() {
+        for token in ["e8=", "bxa1="] {
+            assert_eq!(
+                parse_san_move(token),
+                Err(ParseError::MissingPromotionPiece(token.to_owned()))
+            );
+        }
+    }
+
+    /// `=Q` marks the promotion itself, so the letter may be lower case. A bare
+    /// trailing letter has no marker, so only the upper case form is a
+    /// promotion: a lower case letter there is read as part of the move and
+    /// fails the destination check.
+    #[test]
+    fn a_bare_promotion_letter_is_read_only_in_upper_case() {
+        assert_moves("1. a8=q", &["a8=Q"]);
+        assert!(matches!(
+            PgnParser::new().parse("1. a8q"),
+            Err(ParseError::MissingDestination(_))
+        ));
     }
 
     #[test]
