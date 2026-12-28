@@ -30,7 +30,13 @@ pub enum ParseError {
     MissingDestination(String),
     /// A promotion target was missing or not a real piece.
     #[error("invalid promotion in move {token:?}: {piece:?}")]
-    InvalidPromotion { token: String, piece: char },
+    InvalidPromotion {
+        /// The move token that holds the promotion.
+        token: String,
+        /// The character found where a piece letter belongs. This is `=` when
+        /// the token ends at the `=`.
+        piece: char,
+    },
     /// A tag pair was not of the form `[Name "value"]`.
     #[error("malformed tag pair: {0}")]
     MalformedTag(String),
@@ -42,8 +48,8 @@ pub struct ParsedGame {
     /// The moves of the game's main line, in order.
     pub actions: Vec<Action>,
     /// A display name built from the game's tag pairs, or `None` when the file
-    /// says nothing about the game. Callers decide what to show in that case;
-    /// the parser only reports what the file actually contains.
+    /// says nothing about the game. The parser reports only what the file
+    /// contains. The caller decides what to show for `None`.
     pub name: Option<String>,
 }
 
@@ -64,6 +70,8 @@ enum Token<'a> {
 pub struct PgnParser;
 
 impl PgnParser {
+    /// Builds a parser. [`PgnParser`] holds no state, so one parser can parse
+    /// any number of files.
     #[must_use]
     pub fn new() -> Self {
         PgnParser
@@ -71,17 +79,22 @@ impl PgnParser {
 
     /// Parses a PGN string into its games, in file order.
     ///
-    /// A new game starts at the first tag pair after a game's moves, and a
-    /// result token (`1-0`, `0-1`, `1/2-1/2`, `*`) ends one, so files with and
-    /// without tag pairs both split correctly. Comments (`{...}` and `;...`),
-    /// numeric annotation glyphs (`$1`), recursive variations (`(...)`), and
-    /// move numbers are ignored; everything else is read as a SAN move.
+    /// A new game starts at the first tag pair after a game's moves. A result
+    /// token (`1-0`, `0-1`, `1/2-1/2`, `*`) ends a game. Files with tag pairs
+    /// and files without tag pairs both split correctly.
+    ///
+    /// The parser skips comments (`{...}` and `;...`), numeric annotation glyphs
+    /// (`$1`), recursive variations (`(...)`), and move numbers. The parser
+    /// reads every other token as a SAN move.
     ///
     /// # Errors
     ///
-    /// Returns a [`ParseError`] if a tag pair is malformed, or if a token cannot
-    /// be read as a SAN move: an empty move, an unrecognized token, a missing or
-    /// malformed destination square, or an invalid promotion piece.
+    /// Returns:
+    ///
+    /// - [`ParseError::MalformedTag`] if a tag pair is malformed.
+    /// - [`ParseError::EmptyMove`], [`ParseError::UnrecognizedMove`],
+    ///   [`ParseError::MissingDestination`], or
+    ///   [`ParseError::InvalidPromotion`] if a token is not valid SAN.
     pub fn parse(&self, pgn: &str) -> Result<Vec<ParsedGame>, ParseError> {
         let tokens = tokenize(pgn)?;
         split_games(tokens)
@@ -98,8 +111,8 @@ impl PgnParser {
 /// # Errors
 ///
 /// Returns [`ParseError::MalformedTag`] if a tag pair is not of the form
-/// `[Name "value"]`. Move tokens are not parsed here, so no other variant is
-/// returned.
+/// `[Name "value"]`. [`parse_san_move`] parses the move tokens, so
+/// [`ParseError::MalformedTag`] is the only variant [`tokenize`] returns.
 fn tokenize(pgn: &str) -> Result<Vec<Token<'_>>, ParseError> {
     let bytes = pgn.as_bytes();
     let mut tokens = Vec::new();
@@ -199,15 +212,20 @@ fn skip_variation(bytes: &[u8], index: &mut usize) {
     }
 }
 
-/// Reads a `[Name "value"]` tag pair, honouring `\"` and `\\` escapes inside
-/// the value so that a value containing a bracket cannot end the tag early.
-/// `index` points at the opening `[` and is left just past the closing `]`.
+/// Reads a `[Name "value"]` tag pair.
+///
+/// The value honours the `\"` and `\\` escapes. A `]` inside the quotes does
+/// not end the tag. On entry `index` points at the opening `[`. On return
+/// `index` points just past the closing `]`.
 ///
 /// # Errors
 ///
-/// Returns [`ParseError::MalformedTag`] if the tag has no name, if the name is
-/// not followed by a quoted value, if the value is unterminated, or if the tag
-/// is not closed with `]`.
+/// Returns [`ParseError::MalformedTag`] in these cases:
+///
+/// - The tag has no name.
+/// - A quoted value does not follow the name.
+/// - The value is unterminated.
+/// - A `]` does not close the tag.
 fn read_tag<'a>(pgn: &'a str, index: &mut usize) -> Result<(&'a str, String), ParseError> {
     let bytes = pgn.as_bytes();
     *index += 1; // step past '['
@@ -290,8 +308,8 @@ fn skip_spaces(bytes: &[u8], index: &mut usize) {
 ///
 /// # Errors
 ///
-/// Returns whatever [`parse_san_move`] returns for the first move token that is
-/// not valid SAN: [`ParseError::EmptyMove`],
+/// Returns the error [`parse_san_move`] reports for the first move token that
+/// is not valid SAN: [`ParseError::EmptyMove`],
 /// [`ParseError::UnrecognizedMove`], [`ParseError::MissingDestination`], or
 /// [`ParseError::InvalidPromotion`].
 fn split_games(tokens: Vec<Token<'_>>) -> Result<Vec<ParsedGame>, ParseError> {
@@ -423,15 +441,18 @@ fn piece_from_letter(letter: char) -> Option<PieceKind> {
     }
 }
 
-/// Parses a single SAN move token (with move number and surrounding noise
-/// already removed). Trailing check, checkmate, and annotation glyphs and an
-/// `e.p.` marker are stripped; `O-O` and `O-O-O`, with `0` accepted for `O`,
-/// are castling, and anything else is read by [`parse_normal_move`].
+/// Parses a single SAN move token. `token` holds the move with the move number
+/// and the surrounding noise already removed.
+///
+/// The function strips a trailing check, checkmate, or annotation glyph, and a
+/// trailing `e.p.` marker. `O-O` is a kingside castle and `O-O-O` is a
+/// queenside castle, with `0` accepted for `O`. [`parse_normal_move`] reads
+/// every other token.
 ///
 /// # Errors
 ///
-/// Returns [`ParseError::EmptyMove`] if `token` is empty, and otherwise
-/// whatever [`parse_normal_move`] returns.
+/// Returns [`ParseError::EmptyMove`] if `token` is empty. Otherwise returns the
+/// errors [`parse_normal_move`] reports.
 fn parse_san_move(token: &str) -> Result<Action, ParseError> {
     if token.is_empty() {
         return Err(ParseError::EmptyMove);
@@ -475,17 +496,21 @@ fn parse_san_move(token: &str) -> Result<Action, ParseError> {
 }
 
 /// Parses a non-castling SAN move into its piece, disambiguation, capture
-/// marker, destination square, and promotion. `core` is the move with trailing
-/// glyphs already stripped, and `check` is the indicator read off them.
+/// marker, destination square, and promotion.
+///
+/// `core` holds the move with the trailing glyphs already stripped. `check`
+/// holds the indicator those glyphs gave.
 ///
 /// # Errors
 ///
-/// Returns [`ParseError::InvalidPromotion`] if `=` is the last character or is
-/// followed by something other than a piece letter,
-/// [`ParseError::MissingDestination`] if the move does not end in a file from
-/// `a` to `h` followed by a rank from `1` to `8`, and
-/// [`ParseError::UnrecognizedMove`] if anything other than `x`, `X`, or a
-/// disambiguating file or rank stands before the destination.
+/// Returns:
+///
+/// - [`ParseError::InvalidPromotion`] if `=` is the last character, or if a
+///   character other than a piece letter follows `=`.
+/// - [`ParseError::MissingDestination`] if the move does not end in a file from
+///   `a` to `h` followed by a rank from `1` to `8`.
+/// - [`ParseError::UnrecognizedMove`] if a character other than `x`, `X`, or a
+///   disambiguating file or rank stands before the destination.
 fn parse_normal_move(core: &str, check: CheckIndicator) -> Result<Action, ParseError> {
     let mut remainder = core;
 

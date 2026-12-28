@@ -2,9 +2,10 @@
 //! with a half-block fallback inside the crate). Compiled only with the
 //! `images` Cargo feature.
 //!
-//! The piece artwork is embedded from `assets/` at build time. On startup the
-//! terminal is queried for a supported graphics protocol; each piece image is
-//! decoded once, and a protocol is built and cached per cell size on first use.
+//! The piece artwork is embedded from `assets/` at build time. On startup this
+//! module queries the terminal for a supported graphics protocol. It decodes
+//! each piece image once, then builds and caches a protocol per cell size on
+//! first use.
 
 use std::cell::Cell;
 use std::cell::RefCell;

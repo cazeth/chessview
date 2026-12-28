@@ -233,17 +233,20 @@ impl GameState {
         Self::from_ascii(STARTING_POSITION).expect("the starting position is valid")
     }
 
-    /// Builds a game state from an ascii board: eight rows, top row is rank 8,
-    /// uppercase letters are white pieces, lowercase are black, and a dot is an
-    /// empty square. Blank lines and surrounding whitespace are ignored. White
-    /// is set to move.
+    /// Builds a game state from an ascii board, with white to move.
+    ///
+    /// The text holds eight rows. The top row is rank 8. An uppercase letter is
+    /// a white piece, a lowercase letter is a black piece, and `.` is an empty
+    /// square. The function skips blank lines and surrounding whitespace.
     ///
     /// # Errors
     ///
-    /// Returns [`GameStateError::InvalidBoard`] if the text does not hold
-    /// exactly eight non-blank rows, if a row does not hold exactly eight
-    /// characters, or if a character is neither a piece letter nor `.`. Returns
-    /// [`GameStateError::Grid`] if a square cannot be written.
+    /// Returns:
+    ///
+    /// - [`GameStateError::InvalidBoard`] if the text is not eight non-blank
+    ///   rows of eight characters, or holds a character that is neither a piece
+    ///   letter nor `.`.
+    /// - [`GameStateError::Grid`] if a square cannot be written.
     pub fn from_ascii(text: &str) -> Result<Self, GameStateError> {
         let rows: Vec<&str> = text
             .lines()
@@ -308,12 +311,16 @@ impl GameState {
     ///
     /// # Errors
     ///
-    /// Returns [`GameStateError::NoPieceForMove`] if no piece of the moving side
-    /// can reach the destination, [`GameStateError::AmbiguousMove`] if more than
-    /// one could and the notation does not say which, and
-    /// [`GameStateError::Grid`] if a square the move vacates holds no piece —
-    /// the origin square, the captured pawn's square for an en passant capture,
-    /// or the king's or rook's square for a castling move.
+    /// Returns:
+    ///
+    /// - [`GameStateError::NoPieceForMove`] if no piece of the moving side can
+    ///   reach the destination.
+    /// - [`GameStateError::AmbiguousMove`] if more than one piece could reach
+    ///   the destination and the notation does not say which.
+    /// - [`GameStateError::Grid`] if a square the move vacates holds no piece.
+    ///   The move vacates the origin square, the captured pawn's square for an
+    ///   en passant capture, and the king's and rook's squares for a castling
+    ///   move.
     pub fn process_move(&mut self, action: Action) -> Result<(), GameStateError> {
         let color = self.side_to_move;
         match action.kind {
@@ -451,15 +458,17 @@ fn is_en_passant_capture(
     piece == PieceKind::Pawn && is_capture && board[destination_rank][destination_file].is_none()
 }
 
-/// Finds the square the moving piece comes from. Candidates are narrowed by the
-/// disambiguation the notation gives in `source_file` and `source_rank`, and,
-/// when more than one remains, by discarding the moves that would leave the
-/// moving side's king in check.
+/// Finds the square the moving piece comes from.
+///
+/// The function collects every piece of `color` and `kind` that can reach the
+/// destination, then keeps only the candidates that match `source_file` and
+/// `source_rank`. When more than one candidate remains, it discards the moves
+/// that leave the moving side's king in check.
 ///
 /// # Errors
 ///
-/// Returns [`GameStateError::NoPieceForMove`] if no candidate survives, and
-/// [`GameStateError::AmbiguousMove`] if more than one does.
+/// Returns [`GameStateError::NoPieceForMove`] if no candidate remains, and
+/// [`GameStateError::AmbiguousMove`] if more than one candidate remains.
 #[allow(clippy::too_many_arguments)]
 fn resolve_origin(
     board: &Board,

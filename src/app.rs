@@ -1,14 +1,14 @@
 //! The terminal application: a PGN viewer built on ratatui.
 //!
 //! The app has two modes. A PGN file may hold many games, so [`Mode::Menu`]
-//! lists them and lets one be picked; [`Mode::Board`] then shows that game with
-//! the board in the centre, the move list on the right, and buttons along the
-//! bottom. A file holding a single game opens straight in board mode. `Esc` (or
-//! the "all games" button) goes back to the menu and `q` quits.
+//! lists them and lets the user pick one. [`Mode::Board`] then shows that game,
+//! with the board in the centre, the move list on the right, and buttons along
+//! the bottom. A file holding a single game opens straight in board mode. `Esc`
+//! (or the "all games" button) returns to the menu, and `q` quits.
 //!
-//! This is the application layer: it holds the parsed games plus a cursor into
-//! the one on screen, reads the PGN file from the OS data directory, and reports
-//! problems with miette. The board itself is produced by the `game` module.
+//! This is the application layer. It holds the parsed games plus a cursor into
+//! the one on screen. It reads the PGN file from the OS data directory, and it
+//! reports problems with miette. The [`crate::game`] module produces the board.
 
 use crate::action::Action;
 use crate::action::ActionKind;
@@ -237,8 +237,8 @@ pub struct App {
 ///
 /// # Errors
 ///
-/// Returns a message naming the first move that could not be applied and the
-/// [`crate::game::GameStateError`] behind it.
+/// Returns a message that names the first move the replay could not apply and
+/// the [`crate::game::GameStateError`] that stopped it.
 fn build_replay(actions: &[Action]) -> Result<Replay, String> {
     let mut state = GameState::new();
     let mut positions = Vec::with_capacity(actions.len() + 1);
@@ -258,9 +258,9 @@ fn build_replay(actions: &[Action]) -> Result<Replay, String> {
 impl App {
     /// Builds an app from PGN text.
     ///
-    /// Games are not replayed here, only parsed; a game's positions are built
-    /// when it is opened. A file with exactly one game opens straight onto the
-    /// board, otherwise the menu is shown.
+    /// The app parses every game in the text. Opening a game builds its positions.
+    /// A file with exactly one game opens straight onto the board. A file with
+    /// more than one game opens the menu.
     ///
     /// # Errors
     ///
@@ -308,9 +308,11 @@ impl App {
         Ok(app)
     }
 
-    /// Builds an app with no games, showing `message` in the menu. Used when no
-    /// file was given on the command line and no default file could be loaded,
-    /// so the program lands in the menu with an explanation rather than exiting.
+    /// Builds an app with no games, showing `message` in the menu.
+    ///
+    /// The app uses this when the command line gives no file and the default
+    /// file does not load. The program then starts in the menu and explains
+    /// why.
     fn empty(message: impl Into<String>) -> Self {
         App {
             games: Vec::new(),
@@ -327,9 +329,9 @@ impl App {
         }
     }
 
-    /// Attempts to enable real-image rendering. If the terminal supports a
-    /// graphics protocol, pieces are drawn as images; otherwise the block
-    /// renderer is left in place.
+    /// Attempts to enable real-image rendering. A terminal that supports no
+    /// graphics protocol shows the images as half-blocks. If the terminal query
+    /// or the image decoding fails, the app keeps the block renderer.
     #[cfg(feature = "images")]
     pub fn enable_images(&mut self) {
         if let Ok(backend) = crate::image_backend::ImageBackend::new() {
@@ -876,8 +878,8 @@ impl App {
     ///
     /// # Errors
     ///
-    /// Returns an error if the terminal cannot be drawn to, or if an event
-    /// cannot be read or polled for.
+    /// Returns an error if a draw fails, or if reading or polling an event
+    /// fails.
     fn event_loop(&mut self, terminal: &mut Terminal<CrosstermBackend<Stdout>>) -> Result<()> {
         loop {
             terminal
@@ -1046,8 +1048,8 @@ fn cell_char(rows: &[&[u8]; 8], display_row: u16, file: u16) -> char {
         .unwrap_or(b'.') as char
 }
 
-/// Draws a piece into a board cell, using the block sprites when the cell is
-/// big enough and falling back to a single glyph on very small terminals.
+/// Draws a piece into a board cell. A cell that is large enough gets the block
+/// sprites. A smaller cell gets a single glyph.
 fn draw_piece(
     buffer: &mut Buffer,
     cell: Rect,
@@ -1188,14 +1190,17 @@ fn hit(rect: Rect, column: u16, row: u16) -> bool {
 ///
 /// The PGN comes from a path given on the command line (`chessview <file.pgn>`)
 /// when one is present, otherwise from the single file in `<data_dir>/chessview/`.
+/// A missing default file starts the app in the menu with an explanatory
+/// message.
 ///
 /// # Errors
 ///
-/// Returns an error if more than one path is given on the command line, if a
-/// path given there cannot be read or is not valid PGN, if the terminal cannot
-/// be set up or restored, or if drawing or reading an event fails while the app
-/// is running. A *missing* default file is not an error: the app starts in the
-/// menu with an explanatory message instead.
+/// Returns an error in these cases:
+///
+/// - The command line gives more than one path.
+/// - The path on the command line cannot be read, or does not hold valid PGN.
+/// - The terminal cannot be set up or restored.
+/// - A draw fails, or reading an event fails, while the app runs.
 pub fn run() -> Result<()> {
     let mut app = load_app(std::env::args_os().skip(1))?;
 
@@ -1211,18 +1216,18 @@ pub fn run() -> Result<()> {
 
 /// Chooses where the PGN comes from and builds the app.
 ///
-/// A path given in `args` is opened directly, and any problem with it (missing,
-/// unreadable, or invalid PGN) is a hard error. With no path, the default file
-/// is used; if that cannot be loaded or parsed the app still starts, showing an
-/// explanation in the menu rather than exiting.
-///
-/// `args` is the program arguments with the executable name already removed.
+/// `args` holds the program arguments with the executable name already removed.
+/// With a path in `args`, the function reads that file. With no path, it reads
+/// the default file. A default file that fails to load or parse still starts
+/// the app, and the menu shows the reason.
 ///
 /// # Errors
 ///
-/// Returns an error if `args` holds more than one path, or if the one path it
-/// holds cannot be read or is not valid PGN. A default file that cannot be
-/// loaded or parsed is not an error.
+/// Returns an error in these cases:
+///
+/// - `args` holds more than one path.
+/// - The path in `args` cannot be read.
+/// - The path in `args` does not hold valid PGN.
 fn load_app<I: Iterator<Item = OsString>>(args: I) -> Result<App> {
     if let Some(path) = pgn_path_argument(args)? {
         let text = read_pgn_file(&path)?;
@@ -1275,22 +1280,25 @@ fn read_pgn_file(path: &Path) -> Result<String> {
 ///
 /// # Errors
 ///
-/// Returns an error if the OS data directory cannot be determined, and
-/// otherwise whatever [`read_single_pgn`] returns for
-/// `<data_dir>/chessview/`.
+/// Returns an error if the OS data directory cannot be determined. Otherwise
+/// returns the errors [`read_single_pgn`] reports for `<data_dir>/chessview/`.
 fn load_default_pgn_text() -> Result<String> {
     let base =
         dirs::data_dir().ok_or_else(|| miette!("could not determine the OS data directory"))?;
     read_single_pgn(&base.join("chessview"))
 }
 
-/// Reads the single PGN file in `directory`. Subdirectories are not counted.
+/// Reads the single PGN file in `directory`. Counts only files.
 ///
 /// # Errors
 ///
-/// Returns an error if `directory` cannot be read, if an entry in it cannot be
-/// read, if it holds no file, if it holds more than one file, or if that one
-/// file cannot be read.
+/// Returns an error in these cases:
+///
+/// - `directory` cannot be read.
+/// - An entry in `directory` cannot be read.
+/// - `directory` holds no file.
+/// - `directory` holds more than one file.
+/// - The one file in `directory` cannot be read.
 fn read_single_pgn(directory: &Path) -> Result<String> {
     let entries = std::fs::read_dir(directory)
         .into_diagnostic()
@@ -1322,8 +1330,11 @@ fn read_single_pgn(directory: &Path) -> Result<String> {
 ///
 /// # Errors
 ///
-/// Returns an error if raw mode cannot be enabled, if the alternate screen or
-/// mouse capture cannot be entered, or if the terminal cannot be built.
+/// Returns an error in these cases:
+///
+/// - Raw mode cannot be enabled.
+/// - The alternate screen or mouse capture cannot be entered.
+/// - The terminal cannot be built.
 fn setup_terminal() -> Result<Terminal<CrosstermBackend<Stdout>>> {
     enable_raw_mode().into_diagnostic()?;
     let mut stdout = io::stdout();
@@ -1337,8 +1348,11 @@ fn setup_terminal() -> Result<Terminal<CrosstermBackend<Stdout>>> {
 ///
 /// # Errors
 ///
-/// Returns an error if raw mode cannot be disabled, if the alternate screen or
-/// mouse capture cannot be left, or if the cursor cannot be shown.
+/// Returns an error in these cases:
+///
+/// - Raw mode cannot be disabled.
+/// - The alternate screen or mouse capture cannot be left.
+/// - The cursor cannot be shown.
 fn restore_terminal(terminal: &mut Terminal<CrosstermBackend<Stdout>>) -> Result<()> {
     disable_raw_mode().into_diagnostic()?;
     execute!(
