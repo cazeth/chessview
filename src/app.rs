@@ -190,8 +190,8 @@ pub enum Mode {
 struct Replay {
     /// The SAN text of each half-move, for the move list.
     san_moves: Vec<String>,
-    /// The board (as ascii) after each ply. `positions[0]` is the start;
-    /// `positions[ply]` is the position after `ply` half-moves.
+    /// The board (as ascii) after each half-move. `positions[0]` is the start;
+    /// `positions[n]` is the position after `n` half-moves.
     positions: Vec<String>,
 }
 
@@ -219,7 +219,7 @@ pub struct App {
     /// The game shown in board mode.
     current_game: usize,
     /// How many half-moves of the current game are applied (`0..=actions.len()`).
-    ply: usize,
+    half_move_index: usize,
     /// A problem worth showing rather than crashing over, such as a game whose
     /// moves cannot be replayed.
     status: Option<String>,
@@ -292,7 +292,7 @@ impl App {
             mode: Mode::Menu,
             selected: 0,
             current_game: 0,
-            ply: 0,
+            half_move_index: 0,
             status: None,
             theme: DEFAULT_THEME,
             should_quit: false,
@@ -319,7 +319,7 @@ impl App {
             mode: Mode::Menu,
             selected: 0,
             current_game: 0,
-            ply: 0,
+            half_move_index: 0,
             status: Some(message.into()),
             theme: DEFAULT_THEME,
             should_quit: false,
@@ -358,7 +358,7 @@ impl App {
             }
         }
         self.current_game = index;
-        self.ply = 0;
+        self.half_move_index = 0;
         self.status = None;
         self.mode = Mode::Board;
     }
@@ -384,21 +384,21 @@ impl App {
     // -- navigation --------------------------------------------------------
 
     fn forward(&mut self) {
-        if self.ply < self.current_actions().len() {
-            self.ply += 1;
+        if self.half_move_index < self.current_actions().len() {
+            self.half_move_index += 1;
         }
     }
 
     fn backward(&mut self) {
-        self.ply = self.ply.saturating_sub(1);
+        self.half_move_index = self.half_move_index.saturating_sub(1);
     }
 
     fn reset(&mut self) {
-        self.ply = 0;
+        self.half_move_index = 0;
     }
 
     fn go_to_end(&mut self) {
-        self.ply = self.current_actions().len();
+        self.half_move_index = self.current_actions().len();
     }
 
     fn select_previous(&mut self) {
@@ -424,16 +424,16 @@ impl App {
 
     /// The squares of the most recent move, to highlight on the board.
     fn last_move_highlights(&self) -> Vec<(u8, u8)> {
-        if self.ply == 0 {
+        if self.half_move_index == 0 {
             return Vec::new();
         }
         let actions = self.current_actions();
-        let Some(action) = actions.get(self.ply - 1) else {
+        let Some(action) = actions.get(self.half_move_index - 1) else {
             return Vec::new();
         };
-        // `ply` counts half-moves and is at least 1 here, so an odd count means
-        // the move just played was white's.
-        let white_moved = self.ply % 2 == 1;
+        // `half_move_index` is at least 1 here, so an odd count means the move
+        // just played was white's.
+        let white_moved = self.half_move_index % 2 == 1;
         let back_rank: u8 = if white_moved { 0 } else { 7 };
         match action.kind {
             ActionKind::Normal { destination, .. } => {
@@ -704,12 +704,12 @@ impl App {
 
     /// Draws the current position into the grid described by `geometry`.
     fn draw_board(&self, frame: &mut Frame<'_>, geometry: &BoardGeometry) {
-        // Board mode is only entered once the replay is built and `ply` is kept
+        // Board mode is only entered once the replay is built and `half_move_index` is kept
         // in range by the navigation, but a panic here would leave the terminal
         // in raw mode, so draw never assumes either.
         let Some(position) = self
             .current_replay()
-            .and_then(|replay| replay.positions.get(self.ply))
+            .and_then(|replay| replay.positions.get(self.half_move_index))
         else {
             return;
         };
@@ -842,7 +842,11 @@ impl App {
         }
 
         // Keep the current move on screen.
-        let current_row = if self.ply == 0 { 0 } else { (self.ply - 1) / 2 } as u16;
+        let current_row = if self.half_move_index == 0 {
+            0
+        } else {
+            (self.half_move_index - 1) / 2
+        } as u16;
         let visible = inner.height;
         let scroll = if visible > 0 && current_row >= visible {
             current_row - visible + 1
@@ -855,13 +859,13 @@ impl App {
     }
 
     /// A single move token in the list, highlighted if it is the current move.
-    fn move_cell(&self, replay: &Replay, half_move_index: usize) -> Span<'_> {
+    fn move_cell(&self, replay: &Replay, cell_index: usize) -> Span<'_> {
         let text = format!(
             "{:<width$}",
-            replay.san_moves[half_move_index],
+            replay.san_moves[cell_index],
             width = MOVE_CELL_WIDTH
         );
-        let is_current = self.ply > 0 && self.ply - 1 == half_move_index;
+        let is_current = self.half_move_index > 0 && self.half_move_index - 1 == cell_index;
         let style = if is_current {
             Style::default()
                 .bg(self.theme.current_move_background)
@@ -1467,8 +1471,8 @@ mod tests {
             self
         }
 
-        fn set_ply(&mut self, ply: usize) -> &mut Self {
-            self.app.ply = ply;
+        fn set_half_move_index(&mut self, half_move_index: usize) -> &mut Self {
+            self.app.half_move_index = half_move_index;
             self
         }
 
@@ -1529,8 +1533,8 @@ mod tests {
             self.app.mode
         }
 
-        fn ply(&self) -> usize {
-            self.app.ply
+        fn half_move_index(&self) -> usize {
+            self.app.half_move_index
         }
 
         fn selected(&self) -> usize {
@@ -1864,7 +1868,7 @@ mod tests {
             harness.press(KeyCode::Enter);
             assert_eq!(harness.mode(), Mode::Board);
             assert_eq!(harness.current_game(), 1);
-            assert_eq!(harness.ply(), 0);
+            assert_eq!(harness.half_move_index(), 0);
         }
 
         #[test]
@@ -1872,10 +1876,14 @@ mod tests {
             let mut harness = Harness::new(TWO_GAMES);
             harness.open(0);
             harness.forward();
-            assert_eq!(harness.ply(), 1);
+            assert_eq!(harness.half_move_index(), 1);
             harness.back_to_menu();
             harness.open(1);
-            assert_eq!(harness.ply(), 0, "the new game starts from the beginning");
+            assert_eq!(
+                harness.half_move_index(),
+                0,
+                "the new game starts from the beginning"
+            );
         }
     }
 
@@ -1929,17 +1937,17 @@ mod tests {
         #[test]
         fn board_navigation_stays_in_bounds() {
             let mut harness = Harness::new(SAMPLE);
-            assert_eq!(harness.ply(), 0);
+            assert_eq!(harness.half_move_index(), 0);
             harness.backward();
-            assert_eq!(harness.ply(), 0, "cannot go before the start");
+            assert_eq!(harness.half_move_index(), 0, "cannot go before the start");
             for _ in 0..10 {
                 harness.forward();
             }
-            assert_eq!(harness.ply(), 6, "cannot go past the end");
+            assert_eq!(harness.half_move_index(), 6, "cannot go past the end");
             harness.reset();
-            assert_eq!(harness.ply(), 0);
+            assert_eq!(harness.half_move_index(), 0);
             harness.go_to_end();
-            assert_eq!(harness.ply(), 6);
+            assert_eq!(harness.half_move_index(), 6);
         }
 
         #[test]
@@ -1947,7 +1955,7 @@ mod tests {
             let mut harness = Harness::new(TWO_GAMES);
             harness.open(1); // 1. d4 d5 2. c4 -> three half-moves
             harness.go_to_end();
-            assert_eq!(harness.ply(), 3);
+            assert_eq!(harness.half_move_index(), 3);
         }
 
         /// The board key bindings are wired to the navigation methods, which are
@@ -1957,30 +1965,34 @@ mod tests {
             let mut harness = Harness::new(SAMPLE); // six half-moves
             assert_eq!(harness.mode(), Mode::Board);
             harness.press(KeyCode::Right);
-            assert_eq!(harness.ply(), 1, "Right steps forward");
+            assert_eq!(harness.half_move_index(), 1, "Right steps forward");
             harness.press(KeyCode::Right);
             harness.press(KeyCode::Left);
-            assert_eq!(harness.ply(), 1, "Left steps back");
+            assert_eq!(harness.half_move_index(), 1, "Left steps back");
             harness.press(KeyCode::End);
-            assert_eq!(harness.ply(), 6, "End jumps to the last position");
+            assert_eq!(
+                harness.half_move_index(),
+                6,
+                "End jumps to the last position"
+            );
             harness.press(KeyCode::Char('r'));
-            assert_eq!(harness.ply(), 0, "r resets to the start");
+            assert_eq!(harness.half_move_index(), 0, "r resets to the start");
             harness.press(KeyCode::End);
             harness.press(KeyCode::Home);
-            assert_eq!(harness.ply(), 0, "Home also resets");
+            assert_eq!(harness.half_move_index(), 0, "Home also resets");
         }
 
         #[test]
         fn the_move_buttons_navigate() {
             let mut harness = Harness::new(SAMPLE);
             harness.click_button(3); // forward
-            assert_eq!(harness.ply(), 1);
+            assert_eq!(harness.half_move_index(), 1);
             harness.click_button(3);
-            assert_eq!(harness.ply(), 2);
+            assert_eq!(harness.half_move_index(), 2);
             harness.click_button(1); // back
-            assert_eq!(harness.ply(), 1);
+            assert_eq!(harness.half_move_index(), 1);
             harness.click_button(2); // reset
-            assert_eq!(harness.ply(), 0);
+            assert_eq!(harness.half_move_index(), 0);
         }
     }
 
@@ -2000,10 +2012,10 @@ mod tests {
         fn castling_highlights_the_moving_side_back_rank() {
             let mut harness = Harness::new("1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5 4. O-O Nf6 5. d3 O-O");
 
-            harness.set_ply(7); // white's O-O: king g1, rook f1 on rank 1 (index 0)
+            harness.set_half_move_index(7); // white's O-O: king g1, rook f1 on rank 1 (index 0)
             assert_eq!(harness.sorted_highlights(), vec![(5, 0), (6, 0)]);
 
-            harness.set_ply(10); // black's O-O: king g8, rook f8 on rank 8 (index 7)
+            harness.set_half_move_index(10); // black's O-O: king g8, rook f8 on rank 8 (index 7)
             assert_eq!(harness.sorted_highlights(), vec![(5, 7), (6, 7)]);
         }
 
@@ -2011,7 +2023,7 @@ mod tests {
         fn after_a_capture() {
             let mut harness = Harness::new("1. e4 d5 2. exd5");
             harness.go_to_end(); // white's exd5
-            assert_eq!(harness.ply(), 3);
+            assert_eq!(harness.half_move_index(), 3);
             assert_eq!(harness.highlights(), vec![(3, 4)]); // d5
         }
 
@@ -2019,7 +2031,7 @@ mod tests {
         fn after_en_passant() {
             let mut harness = Harness::new("1. e4 d5 2. e5 f5 3. exf6");
             harness.go_to_end(); // white's en passant exf6
-            assert_eq!(harness.ply(), 5);
+            assert_eq!(harness.half_move_index(), 5);
             assert_eq!(harness.highlights(), vec![(5, 5)]); // f6
         }
 
@@ -2027,7 +2039,7 @@ mod tests {
         fn after_a_promotion() {
             let mut harness = Harness::new("1. h4 g5 2. hxg5 a6 3. g6 a5 4. g7 a4 5. gxh8=Q");
             harness.go_to_end(); // white's gxh8=Q
-            assert_eq!(harness.ply(), 9);
+            assert_eq!(harness.half_move_index(), 9);
             assert_eq!(harness.highlights(), vec![(7, 7)]); // h8
         }
 
@@ -2038,16 +2050,16 @@ mod tests {
             let mut harness =
                 Harness::new("1. d4 d5 2. Nc3 Nc6 3. Bf4 Bf5 4. Qd2 Qd7 5. O-O-O O-O-O");
 
-            harness.set_ply(9); // white's O-O-O: king c1, rook d1 on rank 1 (index 0)
+            harness.set_half_move_index(9); // white's O-O-O: king c1, rook d1 on rank 1 (index 0)
             assert_eq!(harness.sorted_highlights(), vec![(2, 0), (3, 0)]);
 
-            harness.set_ply(10); // black's O-O-O: king c8, rook d8 on rank 8 (index 7)
+            harness.set_half_move_index(10); // black's O-O-O: king c8, rook d8 on rank 8 (index 7)
             assert_eq!(harness.sorted_highlights(), vec![(2, 7), (3, 7)]);
         }
 
         #[test]
         fn nothing_is_highlighted_before_the_first_move() {
-            let harness = Harness::new(SAMPLE); // opens at ply 0
+            let harness = Harness::new(SAMPLE); // opens at the start position
             assert_eq!(harness.highlights(), Vec::new());
         }
     }
@@ -2104,7 +2116,7 @@ mod tests {
         fn the_board_shows_the_game_name_and_moves() {
             let mut harness = Harness::new(TWO_GAMES);
             harness.open(0);
-            harness.set_ply(2); // "1. e4 e5" is two half-moves
+            harness.set_half_move_index(2); // "1. e4 e5" is two half-moves
             let screen = harness.render(90, 30);
             assert!(
                 screen.header().contains("Alice vs Bob"),
