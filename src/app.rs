@@ -13,6 +13,7 @@
 use crate::action::Action;
 use crate::action::ActionKind;
 use crate::game::GameState;
+use crate::game::GameStateError;
 use crate::parser::PgnParser;
 
 use std::ffi::OsString;
@@ -233,20 +234,30 @@ pub struct App {
     image_backend: Option<crate::image_backend::ImageBackend>,
 }
 
+/// The move that stopped a replay, and why.
+#[derive(Debug, thiserror::Error)]
+#[error("could not apply move {action}: {source}")]
+struct ReplayError {
+    /// The first move that could not be played.
+    action: Action,
+    /// The reason the move could not be played.
+    source: GameStateError,
+}
+
 /// Replays a game, producing the position after every half-move.
 ///
 /// # Errors
 ///
-/// Returns a message that names the first move the replay could not apply and
-/// the [`crate::game::GameStateError`] that stopped it.
-fn build_replay(actions: &[Action]) -> Result<Replay, String> {
+/// Returns [`ReplayError`] if a move cannot be played on the position before it.
+fn build_replay(actions: &[Action]) -> Result<Replay, ReplayError> {
     let mut state = GameState::new();
     let mut positions = Vec::with_capacity(actions.len() + 1);
     positions.push(state.to_ascii());
     for action in actions {
-        state
-            .process_move(*action)
-            .map_err(|error| format!("could not apply move {action}: {error}"))?;
+        state.process_move(*action).map_err(|source| ReplayError {
+            action: *action,
+            source,
+        })?;
         positions.push(state.to_ascii());
     }
     Ok(Replay {
@@ -350,9 +361,9 @@ impl App {
         if entry.replay.is_none() {
             match build_replay(&entry.actions) {
                 Ok(replay) => entry.replay = Some(replay),
-                Err(message) => {
+                Err(error) => {
                     let name = entry.name.clone();
-                    self.status = Some(format!("{name}: {message}"));
+                    self.status = Some(format!("{name}: {error}"));
                     return;
                 }
             }
