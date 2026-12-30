@@ -291,7 +291,9 @@ impl App {
                 // The parser reports only what the file says; naming the
                 // nameless is a presentation choice, and it follows file order
                 // so `Game 3` is always the third game.
-                name: game.name.unwrap_or_else(|| format!("Game {}", index + 1)),
+                name: game
+                    .name
+                    .map_or_else(|| format!("Game {}", index + 1), String::from),
                 actions: game.actions,
                 replay: None,
             })

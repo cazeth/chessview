@@ -14,6 +14,7 @@ use crate::action::ActionKind;
 use crate::action::CheckIndicator;
 use crate::action::PieceKind;
 use crate::action::Square;
+use std::fmt;
 
 /// Errors that can occur while parsing PGN.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -42,6 +43,29 @@ pub enum ParseError {
     MalformedTag(String),
 }
 
+/// The display name assembled from a game's PGN tags.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct GameName(String);
+
+impl GameName {
+    /// Borrows the formatted name.
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Display for GameName {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+impl From<GameName> for String {
+    fn from(name: GameName) -> Self {
+        name.0
+    }
+}
+
 /// One game read out of a PGN file.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Default)]
 pub struct ParsedGame {
@@ -50,7 +74,7 @@ pub struct ParsedGame {
     /// A display name built from the game's tag pairs, or `None` when the file
     /// says nothing about the game. The parser reports only what the file
     /// contains. The caller decides what to show for `None`.
-    pub name: Option<String>,
+    pub name: Option<GameName>,
 }
 
 /// A single lexical item of a PGN file.
@@ -372,7 +396,7 @@ fn tag_value<'a>(tags: &'a [(String, String)], wanted: &str) -> Option<&'a str> 
 
 /// Builds a display name from the tag pairs, using every part the file gives.
 /// Returns `None` when the file names nothing at all.
-fn name_from_tags(tags: &[(String, String)]) -> Option<String> {
+fn name_from_tags(tags: &[(String, String)]) -> Option<GameName> {
     let mut parts: Vec<String> = Vec::new();
 
     match (tag_value(tags, "White"), tag_value(tags, "Black")) {
@@ -396,7 +420,7 @@ fn name_from_tags(tags: &[(String, String)]) -> Option<String> {
     if parts.is_empty() {
         None
     } else {
-        Some(parts.join(", "))
+        Some(GameName(parts.join(", ")))
     }
 }
 
@@ -617,7 +641,7 @@ mod tests {
             .parse(pgn)
             .expect("pgn should parse")
             .into_iter()
-            .map(|game| game.name)
+            .map(|game| game.name.map(String::from))
             .collect()
     }
 
@@ -799,7 +823,7 @@ mod tests {
         let games = PgnParser::new().parse("[Event \"Empty\"] *").unwrap();
         assert_eq!(games.len(), 1);
         assert_eq!(games[0].actions, Vec::new());
-        assert_eq!(games[0].name, Some("Empty".to_string()));
+        assert_eq!(games[0].name.as_ref().map(GameName::as_str), Some("Empty"));
     }
 
     // ---- names ----
