@@ -513,13 +513,13 @@ fn promotion_spelling(token: &str) -> Result<Option<(char, usize)>, ParseError> 
 ///
 /// The function strips a trailing check, checkmate, or annotation glyph, and a
 /// trailing `e.p.` marker. `O-O` is a kingside castle and `O-O-O` is a
-/// queenside castle, with `0` accepted for `O`. [`parse_normal_move`] reads
-/// every other token.
+/// queenside castle, with `0` accepted for `O`. [`parse_non_castling_move`]
+/// reads every other token.
 ///
 /// # Errors
 ///
 /// Returns [`ParseError::EmptyMove`] if `token` is empty. Otherwise returns the
-/// errors [`parse_normal_move`] reports.
+/// errors [`parse_non_castling_move`] reports.
 fn parse_san_move(token: &str) -> Result<Action, ParseError> {
     if token.is_empty() {
         return Err(ParseError::EmptyMove);
@@ -559,7 +559,7 @@ fn parse_san_move(token: &str) -> Result<Action, ParseError> {
         return Ok(Action::new(ActionKind::CastleKingside, check));
     }
 
-    parse_normal_move(core, check)
+    parse_non_castling_move(core, check)
 }
 
 /// Parses a non-castling SAN move into its piece, disambiguation, capture
@@ -579,7 +579,7 @@ fn parse_san_move(token: &str) -> Result<Action, ParseError> {
 ///   `a` to `h` followed by a rank from `1` to `8`.
 /// - [`ParseError::UnrecognizedMove`] if a character other than `x`, `X`, or a
 ///   disambiguating file or rank stands before the destination.
-fn parse_normal_move(core: &str, check: CheckIndicator) -> Result<Action, ParseError> {
+fn parse_non_castling_move(core: &str, check: CheckIndicator) -> Result<Action, ParseError> {
     let mut remainder = core;
 
     // Promotion, written `=Q` or as a bare trailing piece letter.

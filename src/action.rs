@@ -114,7 +114,7 @@ impl CheckIndicator {
 /// The three structurally different kinds of move.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ActionKind {
-    /// Any ordinary move, including captures, en passant, and pawn promotions.
+    /// Any move other than castling, including captures, en passant, and promotions.
     Normal {
         piece: PieceKind,
         /// The origin file, if SAN specified it (disambiguation or a pawn
