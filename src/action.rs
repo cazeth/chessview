@@ -58,11 +58,22 @@ pub struct Square {
 impl Square {
     /// Builds a square from a zero-based file (0..=7 for a..=h) and a zero-based
     /// rank (0..=7 for 1..=8).
-    pub fn new(file: u8, rank: u8) -> Self {
-        let x = i32::from(file) - ORIGIN_FILE_INDEX;
-        let y = i32::from(rank) - ORIGIN_RANK_INDEX;
+    pub const fn new(file: u8, rank: u8) -> Self {
+        let x = file as i32 - ORIGIN_FILE_INDEX;
+        let y = rank as i32 - ORIGIN_RANK_INDEX;
         Square {
             coordinate: Coordinate { x, y },
+        }
+    }
+
+    /// The square with the algebraic name `name`, such as `d7`. `None` if
+    /// `name` is not a file from `a` to `h` followed by a rank from `1` to `8`.
+    ///
+    /// See also [`square!`](crate::square), for a name known at compile time.
+    pub const fn from_algebraic(name: &str) -> Option<Self> {
+        match name.as_bytes() {
+            [file @ b'a'..=b'h', rank @ b'1'..=b'8'] => Some(Self::new(*file - b'a', *rank - b'1')),
+            _ => None,
         }
     }
 
@@ -89,6 +100,32 @@ impl fmt::Display for Square {
         let rank_digit = (b'1' + self.rank()) as char;
         write!(formatter, "{file_letter}{rank_digit}")
     }
+}
+
+/// The [`Square`] with the given algebraic name.
+///
+/// ```
+/// use chessview::action::Square;
+/// use chessview::square;
+///
+/// assert_eq!(square!(d7), Square::new(3, 6));
+/// ```
+///
+/// A name that is not a square does not compile:
+///
+/// ```compile_fail
+/// chessview::square!(d9);
+/// ```
+#[macro_export]
+macro_rules! square {
+    ($name:ident) => {
+        const {
+            match $crate::action::Square::from_algebraic(stringify!($name)) {
+                Some(square) => square,
+                None => panic!("not a square: expected a name from a1 to h8"),
+            }
+        }
+    };
 }
 
 /// Whether a move gives check, checkmate, or neither. This is cosmetic (it does
@@ -196,9 +233,26 @@ mod tests {
 
     #[test]
     fn d4_is_the_origin_coordinate() {
-        assert_eq!(Square::new(3, 3).position(), &Coordinate { x: 0, y: 0 }); // d4
-        assert_eq!(Square::new(0, 0).position(), &Coordinate { x: -3, y: -3 }); // a1
-        assert_eq!(Square::new(7, 7).position(), &Coordinate { x: 4, y: 4 }); // h8
+        assert_eq!(square!(d4).position(), &Coordinate { x: 0, y: 0 });
+        assert_eq!(square!(a1).position(), &Coordinate { x: -3, y: -3 });
+        assert_eq!(square!(h8).position(), &Coordinate { x: 4, y: 4 });
+    }
+
+    #[test]
+    fn every_algebraic_name_gives_its_square() {
+        for file in 0..8u8 {
+            for rank in 0..8u8 {
+                let square = Square::new(file, rank);
+                assert_eq!(Square::from_algebraic(&square.to_string()), Some(square));
+            }
+        }
+    }
+
+    #[test]
+    fn a_name_off_the_board_gives_no_square() {
+        for name in ["", "d", "7d", "d0", "d9", "i1", "D7", "d77"] {
+            assert_eq!(Square::from_algebraic(name), None, "{name}");
+        }
     }
 
     #[test]
@@ -219,7 +273,7 @@ mod tests {
                 piece: PieceKind::Pawn,
                 source_file: None,
                 source_rank: None,
-                destination: Square::new(4, 3),
+                destination: square!(e4),
                 is_capture: false,
                 promotion: None,
             },
@@ -235,7 +289,7 @@ mod tests {
                 piece: PieceKind::Pawn,
                 source_file: Some(4),
                 source_rank: None,
-                destination: Square::new(3, 4),
+                destination: square!(d5),
                 is_capture: true,
                 promotion: None,
             },
@@ -251,7 +305,7 @@ mod tests {
                 piece: PieceKind::Knight,
                 source_file: Some(1),
                 source_rank: None,
-                destination: Square::new(3, 1),
+                destination: square!(d2),
                 is_capture: false,
                 promotion: None,
             },
@@ -267,7 +321,7 @@ mod tests {
                 piece: PieceKind::Pawn,
                 source_file: None,
                 source_rank: None,
-                destination: Square::new(4, 7),
+                destination: square!(e8),
                 is_capture: false,
                 promotion: Some(PieceKind::Queen),
             },
