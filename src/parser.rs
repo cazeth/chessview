@@ -513,13 +513,37 @@ fn promotion_spelling(token: &str) -> Result<Option<(char, usize)>, ParseError> 
 ///
 /// The function strips a trailing check, checkmate, or annotation glyph, and a
 /// trailing `e.p.` marker. `O-O` is a kingside castle and `O-O-O` is a
-/// queenside castle, with `0` accepted for `O`. [`parse_non_castling_move`]
-/// reads every other token.
+/// queenside castle, with `0` accepted for `O`.
 ///
 /// # Errors
 ///
 /// Returns [`ParseError::EmptyMove`] if `token` is empty. Otherwise returns the
 /// errors [`parse_non_castling_move`] reports.
+///
+/// # Examples
+///
+/// A knight on the b-file captures on d7 with check:
+///
+/// ```ignore
+/// let action = parse_san_move("Nbxd7+")?;
+/// let kind = ActionKind::Normal {
+///     piece: PieceKind::Knight,
+///     source_file: Some(1),
+///     source_rank: None,
+///     destination: square!(d7),
+///     is_capture: true,
+///     promotion: None,
+/// };
+/// assert_eq!(action, Action::new(kind, CheckIndicator::Check));
+/// ```
+///
+/// A kingside castle gives checkmate:
+///
+/// ```ignore
+/// let action = parse_san_move("0-0#")?;
+/// let kind = ActionKind::CastleKingside;
+/// assert_eq!(action, Action::new(kind, CheckIndicator::Checkmate));
+/// ```
 fn parse_san_move(token: &str) -> Result<Action, ParseError> {
     if token.is_empty() {
         return Err(ParseError::EmptyMove);
